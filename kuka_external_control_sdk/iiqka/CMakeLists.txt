@@ -51,6 +51,8 @@ target_include_directories(kuka-iiqka-client-library-protobuf PUBLIC
   "$<BUILD_INTERFACE:${CMAKE_CURRENT_BINARY_DIR}>"
 )
 
+find_program(CI_GRPC_CPP_PLUGIN NAMES grpc_cpp_plugin REQUIRED)
+
 protobuf_generate(
     TARGET kuka-iiqka-client-library-protobuf
     LANGUAGE cpp
@@ -60,7 +62,11 @@ protobuf_generate(
     TARGET kuka-iiqka-client-library-protobuf
     LANGUAGE grpc
     GENERATE_EXTENSIONS .grpc.pb.hh .grpc.pb.cc
-    PLUGIN "protoc-gen-grpc=/usr/bin/grpc_cpp_plugin"
+    # The plugin was hardcoded to /usr/bin/grpc_cpp_plugin, which is where Debian's grpc package
+    # puts it and nowhere else -- on macOS it is in the Homebrew prefix, so protoc failed with
+    # "/usr/bin/grpc_cpp_plugin: program not found or is not executable". Ask for it by name and let
+    # CMake look along the PATH and the prefix, which also covers any non-Debian Linux.
+    PLUGIN "protoc-gen-grpc=${CI_GRPC_CPP_PLUGIN}"
     PROTOC_OUT_DIR "${CMAKE_CURRENT_BINARY_DIR}")
 
 set(sources
