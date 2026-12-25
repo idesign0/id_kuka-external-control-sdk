@@ -69,6 +69,9 @@ protected:
   std::atomic<bool> thread_active_flag_ = false;
   std::unique_ptr<std::thread> server_thread_;
 
+  // On Apple this holds a kqueue descriptor rather than an epoll one. The name is kept because the
+  // role is identical -- one readiness queue the accepted sockets register with -- which confines
+  // the platform difference to a few lines of the .cc instead of forking the class.
   int epoll_fd_;
   std::list<std::unique_ptr<SecureSocket>> accepted_connections_;
 

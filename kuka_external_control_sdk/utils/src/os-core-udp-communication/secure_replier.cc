@@ -14,7 +14,15 @@
 
 #include "kuka/external-control-sdk/utils/os-core-udp-communication/secure_replier.h"
 
+#if defined(__APPLE__)
+// macOS has no epoll. kqueue covers everything this class asks for: EVFILT_READ for readability,
+// EV_CLEAR for the edge-triggered delivery EPOLLET requests, and udata to carry the same socket
+// pointer epoll_event::data.ptr did.
+#include <sys/event.h>
+#include <sys/time.h>
+#else
 #include <sys/epoll.h>
+#endif
 #include <unistd.h>
 
 #include <cstring>
@@ -47,7 +55,11 @@ SecureReplier::ErrorCode SecureReplier::Setup()
     return SecureReplier::ErrorCode::kAlreadyActive;
   }
 
+#if defined(__APPLE__)
+  epoll_fd_ = kqueue();
+#else
   epoll_fd_ = epoll_create(1);
+#endif
   if (epoll_fd_ < 0)
   {
     return SecureReplier::ErrorCode::kError;
@@ -108,9 +120,24 @@ SecureReplier::ErrorCode SecureReplier::ReceiveRequestOrTimeout(
   while (true)
   {
     last_active_socket_ = nullptr;
+#if defined(__APPLE__)
+    // kevent() takes a timespec where epoll_wait() takes milliseconds, and a null pointer where
+    // epoll_wait() takes -1, so a zero recv_timeout still means "wait indefinitely".
+    struct kevent event;
+    struct timespec ts;
+    const bool blocking = (recv_timeout.count() == 0);
+    if (!blocking)
+    {
+      const long long us = recv_timeout.count();
+      ts.tv_sec = static_cast<time_t>(us / 1000000);
+      ts.tv_nsec = static_cast<long>((us % 1000000) * 1000);
+    }
+    int result = kevent(epoll_fd_, nullptr, 0, &event, 1, blocking ? nullptr : &ts);
+#else
     struct epoll_event event;
     int result = epoll_wait(
       epoll_fd_, &event, 1, ((recv_timeout.count() == 0) ? -1 : recv_timeout.count() / 1000));
+#endif
     if (result == 0)
     {
       return Replier::ErrorCode::kTimeout;
@@ -121,7 +148,11 @@ SecureReplier::ErrorCode SecureReplier::ReceiveRequestOrTimeout(
     }
     else
     {
+#if defined(__APPLE__)
+      last_active_socket_ = reinterpret_cast<SecureSocket *>(event.udata);
+#else
       last_active_socket_ = reinterpret_cast<SecureSocket *>(event.data.ptr);
+#endif
       auto recv_bytes = last_active_socket_->Receive(server_buffer_, kMaxBufferSize);
       if (recv_bytes >= 0)
       {
@@ -173,10 +204,18 @@ void SecureReplier::Serve()
 
     if (accepted_socket)
     {
+#if defined(__APPLE__)
+      struct kevent event;
+      EV_SET(
+        &event, accepted_socket->GetSocketFd(), EVFILT_READ, EV_ADD | EV_CLEAR, 0, 0,
+        accepted_socket.get());
+      auto r = kevent(epoll_fd_, &event, 1, nullptr, 0, nullptr);
+#else
       struct epoll_event event;
       event.data.ptr = accepted_socket.get();
       event.events = EPOLLIN | EPOLLET;
       auto r = epoll_ctl(epoll_fd_, EPOLL_CTL_ADD, accepted_socket->GetSocketFd(), &event);
+#endif
       if (r < 0)
       {
         continue;
