@@ -41,7 +41,7 @@ struct ArenaWrapper
     delete[] initial_buffer_;
   }
 
-  T * CreateMessage() { return (message_ = google::protobuf::Arena::CreateMessage<T>(arena_)); }
+  T * CreateMessage() { return (message_ = google::protobuf::Arena::Create<T>(arena_)); }
 
   bool SerializeExistingMessageToArray(unsigned char * serialized_bytes, std::size_t size)
   {
@@ -56,13 +56,13 @@ struct ArenaWrapper
 
   bool SerializeToArray(unsigned char * serialized_bytes, std::size_t size)
   {
-    message_ = google::protobuf::Arena::CreateMessage<T>(arena_);
+    message_ = google::protobuf::Arena::Create<T>(arena_);
     return SerializeExistingMessageToArray(serialized_bytes, size);
   }
 
   bool ParseFromArray(const unsigned char * serialized_bytes, std::size_t size)
   {
-    message_ = google::protobuf::Arena::CreateMessage<T>(arena_);
+    message_ = google::protobuf::Arena::Create<T>(arena_);
 
     if (!message_->ParseFromArray(serialized_bytes, size))
     {
